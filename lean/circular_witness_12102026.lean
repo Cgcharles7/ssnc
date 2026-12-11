@@ -1687,18 +1687,14 @@ theorem no_back_arc_to_prev_layer (hO : N.G.IsOriented) {k : Nat}
 that layer, then `v` cannot have a back arc to `x` in an oriented graph. -/
 theorem no_first_connected_back_arc
     (hO : N.G.IsOriented) {v x : α}
-    (hv_node : v ∈ N.G.vertices)
-    (hxdist : N.dist x + 1 = N.dist v)
+    (hvL : v ∈ N.getLayer (N.dist x + 1))
     (hvx : N.G.Adj v x)
     (hlayer : N.getLayer (N.dist x + 1) ⊆ N.G.N1 x) :
     False := by
-  have hvmem : v ∈ N.getLayer (N.dist x + 1) := by
-    unfold NEGraph.getLayer
-    exact Finset.mem_filter.2 ⟨hv_node, hxdist.symm⟩
-  have hxv : N.G.Adj x v := (N.G.mem_N1 x v).1 (hlayer hvmem)
-  have hvx_eq : x = v := hO x v hxv hvx
-  rw [← hvx_eq] at hxdist
-  omega
+  have hxv : N.G.Adj x v := mem_N1.1 (hlayer hvL)
+  have hxeq : x = v := hO.2 x v hxv hvx
+  subst hxeq
+  exact hO.1 x hvx.mem_vertices.1 hvx
 
 /-- If every node in the witness at layer `d` dominates `N.layer (d + 1)`, then no
 vertex `v` in `N.layer (d + 1)` can have a back arc to any witness node `x`. -/
@@ -1708,13 +1704,14 @@ theorem no_back_arc_from_next_layer_of_dominating
     {x v : α} (hxW : x ∈ W) (hv : v ∈ N.getLayer (d + 1)) :
     ¬ N.G.Adj v x := by
   intro hvx
-  rcases hdom x hxW with ⟨hxd, hlayer⟩
-  unfold NEGraph.getLayer at hv
-  rcases Finset.mem_filter.1 hv with ⟨hv_node, hvd⟩
-  have hxdist : N.dist x + 1 = N.dist v := by omega
-  have hlayer' : N.layer (N.dist x + 1) ⊆ N.G.N1 x := by
-    rwa [hxd]
-  exact no_first_connected_back_arc N hO hv_node hxdist hvx hlayer'
+  obtain ⟨hxd, hlayer⟩ := hdom x hxW
+  have hvL : v ∈ N.getLayer (N.dist x + 1) := by
+    rw [hxd]
+    exact hv
+  have hlayer' : N.getLayer (N.dist x + 1) ⊆ N.G.N1 x := by
+    rw [hxd]
+    exact hlayer
+  exact no_first_connected_back_arc N hO hvL hvx hlayer'
 
 /- Witness layer at depth `k` assembled from exact intra-layer degree `k`, forced forward
 completeness, and interior Seymour. -/
