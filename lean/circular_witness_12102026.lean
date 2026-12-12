@@ -2245,6 +2245,69 @@ theorem false_of_squeeze_at_third (hC : N.IsCounterexample) {k : Nat}
   dsimp [FiniteGraph.IsSeymour] at hS
   omega
 
+/-! ### Groundkeeping corollaries along the witness + no-back-arc chain -/
+
+/-- 1a. Out-degree regularity at a witness layer: if `R_k` has no back arcs, is a witness
+    layer, and `|R_{k+1}| = δ - k`, then every `v ∈ R_k` has exact out-degree `d⁺(v) = δ`. -/
+theorem cardN1_eq_delta_of_witness {k : Nat}
+    (hk : N.G.NoBackAt N.root k)
+    (hkδ : k ≤ N.delta)
+    (hsz1 : N.size (k + 1) = N.delta - k)
+    (hW : N.IsWitnessLayer k)
+    {v : α} (hv : v ∈ N.getLayer k) :
+    N.G.cardN1 v = N.delta := by
+  obtain ⟨hint, hfull, _⟩ := hW v hv
+  have hpart := N.card_N1_eq_inter_layer_add hk hv
+  have hI : N.G.N1 v ∩ N.getLayer (k + 1) = N.getLayer (k + 1) :=
+    Finset.inter_eq_right.2 hfull
+  rw [hI] at hpart
+  dsimp [layerOutDeg, size] at hint hsz1
+  omega
+
+/-- 1b. Overall out-degree regularity up to `K`: every vertex in layers `0 .. K`
+    has out-degree equal to `δ`. -/
+theorem regular_up_to_witness {K : Nat}
+    (hirr : ¬ N.G.Adj N.root N.root)
+    (hb : ∀ j, j ≤ K + 1 → N.G.NoBackAt N.root j)
+    (hns : ∀ j, j ≤ K → ∀ v ∈ N.getLayer j, N.G.isNonSeymour v = true)
+    (hW : ∀ j, 1 ≤ j → j ≤ K → N.IsWitnessLayer j)
+    (hKδ : K + 1 ≤ N.delta) :
+    ∀ j, j ≤ K → ∀ v ∈ N.getLayer j, N.G.cardN1 v = N.delta := by
+  intro j hj v hv
+  rcases Nat.eq_zero_or_pos j with rfl | hj_pos
+  · rw [N.getLayer_zero, Finset.mem_singleton] at hv
+    subst hv
+    rfl
+  · have hsz1 : N.size (j + 1) = N.delta - j :=
+      N.size_formula_of_witness hirr hb hns hW hKδ j hj
+    exact N.cardN1_eq_delta_of_witness (hb j (by omega)) (by omega) hsz1 (hW j hj_pos hj) hv
+
+/-- 2a. All nodes from `R_{k-1}` are parents of all nodes in `R_k`: for `1 ≤ k`,
+    every `u ∈ R_{k-1}` has a directed arc `u → v` to every `v ∈ R_k`. -/
+theorem all_prev_layer_parents {k : Nat} (hk : 1 ≤ k)
+    (hW_prev : N.IsWitnessLayer (k - 1))
+    {u v : α} (hu : u ∈ N.getLayer (k - 1)) (hv : v ∈ N.getLayer k) :
+    N.G.Adj u v := by
+  obtain ⟨_, hfull, _⟩ := hW_prev u hu
+  have hk_eq : k - 1 + 1 = k := by omega
+  rw [hk_eq] at hfull
+  exact FiniteGraph.mem_N1.1 (hfull hv)
+
+/-- 2b. Set-level form: for `1 ≤ k`, every `u ∈ R_{k-1}` dominates `R_k` (`R_k ⊆ N⁺(u)`). -/
+theorem prev_layer_dominates_layer {k : Nat} (hk : 1 ≤ k)
+    (hW_prev : N.IsWitnessLayer (k - 1))
+    {u : α} (hu : u ∈ N.getLayer (k - 1)) :
+    N.getLayer k ⊆ N.G.N1 u := by
+  intro v hv
+  exact FiniteGraph.mem_N1.2 (N.all_prev_layer_parents hk hW_prev hu hv)
+
+
+/-- 3b. Exact intra-layer arc burden on a witness layer: `intBurden k = |R_k| * k`. -/
+theorem intBurden_eq_of_witness {k : Nat} (hW : N.IsWitnessLayer k) :
+    N.intBurden k = (N.getLayer k).card * k := by
+  unfold intBurden
+  have hcongr : ∀ v ∈ N.getLayer k, N.layerOutDeg k v = k := fun v hv => (hW v hv).1
+  rw [Finset.sum_congr rfl hcongr, Finset.sum_const, smul_eq_mul]
 
 end NEGraph
 /-! ## BFS arborescence -/
@@ -2503,6 +2566,64 @@ lemma isSeymour_of_cardN1_eq_zero {G : FiniteGraph α} {v : α} (h : G.cardN1 v 
 namespace NEGraph
 variable (N : NEGraph α)
 
+/-- 2c. Every node `v ∈ R_k` (for `1 ≤ k`) has a valid `bfsParent` in `R_{k-1}`
+    whenever `R_{k-1}` is nonempty and `k ≤ |V|`. -/
+theorem bfsParent_isSome_of_witness {k : Nat} (hk : 1 ≤ k)
+    (hk_card : k < N.G.vertices.card + 1)
+    (hW_prev : N.IsWitnessLayer (k - 1))
+    (hne_prev : (N.getLayer (k - 1)).Nonempty)
+    {v : α} (hv : v ∈ N.getLayer k) :
+    (bfsParent N v).isSome = true := by
+  have hopt : N.distOpt v = some k := distOpt_eq_some_of_mem N hv hk_card
+  have hdist : N.dist v = k := N.dist_eq_of_distOpt hopt
+  obtain ⟨m, rfl⟩ : ∃ m, k = m + 1 := ⟨k - 1, by omega⟩
+  unfold bfsParent
+  rw [hdist]
+  have hne_preds : ((N.getLayer m).filter fun p => N.G.Adj p v).Nonempty := by
+    obtain ⟨u, hu⟩ := hne_prev
+    refine ⟨u, Finset.mem_filter.2 ⟨hu, ?_⟩⟩
+    exact N.all_prev_layer_parents (by omega) hW_prev hu hv
+  simp [hne_preds]
+
+/-- 3a. Exact degree split on a witness layer: each `v ∈ R_k` has `k` intra-layer arcs
+    and `δ - k` forward arcs, with `0` back arcs. -/
+theorem layer_degree_split_of_witness {k : Nat}
+    (hk : N.G.NoBackAt N.root k)
+    (hkδ : k ≤ N.delta)
+    (hsz1 : N.size (k + 1) = N.delta - k)
+    (hW : N.IsWitnessLayer k)
+    {v : α} (hv : v ∈ N.getLayer k) :
+    (N.G.N1 v ∩ N.getLayer k).card = k ∧
+    (N.G.N1 v ∩ N.getLayer (k + 1)).card = N.delta - k ∧
+    (N.G.N1 v ∩ N.getSeen k).card = 0 := by
+  obtain ⟨hint, hfull, _⟩ := hW v hv
+  have hI : N.G.N1 v ∩ N.getLayer (k + 1) = N.getLayer (k + 1) :=
+    Finset.inter_eq_right.2 hfull
+  have hnb : (N.G.N1 v ∩ N.getSeen k).card = 0 := by
+    dsimp [getSeen]
+    rw [hk v hv, Finset.card_empty]
+  dsimp [layerOutDeg, size] at hint hsz1
+  refine ⟨hint, ?_, hnb⟩
+  rw [hI]
+  exact hsz1
+
+/-- 4a. Exact total BFS distance for any vertex in `getLayer k` (`k ≤ |V|`). -/
+theorem dist_eq_of_mem_getLayer {k : Nat} (hk : k < N.G.vertices.card + 1)
+    {v : α} (hv : v ∈ N.getLayer k) :
+    N.dist v = k :=
+  N.dist_eq_of_distOpt (distOpt_eq_some_of_mem N hv hk)
+
+/-- 4b. Zero back neighbors (`getBackNbrs v = ∅`) for every vertex in `getLayer k`
+    when `NoBackAt N.root k` holds and `k ≤ |V|`. -/
+theorem getBackNbrs_eq_empty_of_noBackAt {k : Nat} (hk_card : k < N.G.vertices.card + 1)
+    (hk : N.G.NoBackAt N.root k)
+    {v : α} (hv : v ∈ N.getLayer k) :
+    N.getBackNbrs v = ∅ := by
+  unfold getBackNbrs
+  rw [N.dist_eq_of_mem_getLayer hk_card hv]
+  exact hk v hv
+
+
 /-- Past `δ/3` the flow count forbids shrinking: `|R_k| ≤ |R_{k+1}|`. -/
 theorem size_le_size_succ_of_third_lt {k : Nat} (hO : N.G.IsOriented)
     (hk : N.G.NoBackAt N.root k) (hne : (N.getLayer k).Nonempty)
@@ -2511,6 +2632,60 @@ theorem size_le_size_succ_of_third_lt {k : Nat} (hO : N.G.IsOriented)
     N.size k ≤ N.size (k + 1) := by
   have := N.layer_flow_balance hO hk hne
   omega
+
+/-- Clean `δ = 1` helper: with `NoBackAt 1`, either `N.root` or the unique vertex in `R₁` is Seymour. -/
+lemma exists_seymour_of_delta_eq_one
+    (hO : N.G.IsOriented) (hδ1 : N.delta = 1)
+    (hb1 : N.G.NoBackAt N.root 1) :
+    ∃ v ∈ N.G.vertices, N.G.IsSeymour v := by
+  by_cases hSr : N.G.IsSeymour N.root
+  · exact ⟨N.root, N.root_mem, hSr⟩
+  · have hirr : ¬ N.G.Adj N.root N.root := hO.1 N.root N.root_mem
+    have hsz1 : (N.getLayer 1).card = 1 := by
+      change N.size 1 = 1
+      rw [N.size_one hirr, hδ1]
+    obtain ⟨x, hx_eq⟩ := Finset.card_eq_one.1 hsz1
+    have hx : x ∈ N.getLayer 1 := by simp [hx_eq]
+    have hx_mem : x ∈ N.G.vertices := N.getLayer_subset_vertices 1 hx
+    by_cases hSx : N.G.IsSeymour x
+    · exact ⟨x, hx_mem, hSx⟩
+    · exfalso
+      have hN1_sub : N.G.N1 x ⊆ N.getLayer 2 := by
+        intro w hw
+        have hmem := N1_subset_layers (G := N.G) (s := N.root) (k := 1) hb1 hx hw
+        rcases Finset.mem_union.1 hmem with hw1 | hw2
+        · change w ∈ N.getLayer 1 at hw1
+          rw [hx_eq, Finset.mem_singleton] at hw1
+          subst hw1
+          exact absurd (FiniteGraph.mem_N1.1 hw) (hO.1 w hx_mem)
+        · exact hw2
+      have hr_adj_x : N.G.Adj N.root x := by
+        have hx1 : x ∈ N.G.N1 N.root \ {N.root} := N.getLayer_one ▸ hx
+        exact FiniteGraph.mem_N1.1 (Finset.mem_sdiff.1 hx1).1
+      have hsub_N2r : N.G.N1 x ⊆ N.G.N2 N.root := by
+        intro y hy
+        have hy2 : y ∈ N.getLayer 2 := hN1_sub hy
+        have hy_ne_r : y ≠ N.root := by
+          intro h; subst h
+          have hdisj : Disjoint (N.getLayer 0) (N.getLayer 2) := N.disjoint_getLayers (by omega)
+          rw [N.getLayer_zero] at hdisj
+          exact Finset.disjoint_left.1 hdisj (Finset.mem_singleton.2 rfl) hy2
+        have hy_not_N1r : ¬ N.G.Adj N.root y := by
+          intro hry
+          have hy_mem1 : y ∈ N.getLayer 1 := by
+            rw [N.getLayer_one]
+            exact Finset.mem_sdiff.2 ⟨FiniteGraph.mem_N1.2 hry, mt Finset.mem_singleton.1 hy_ne_r⟩
+          have hdisj : Disjoint (N.getLayer 1) (N.getLayer 2) := N.disjoint_getLayers (by omega)
+          exact Finset.disjoint_left.1 hdisj hy_mem1 hy2
+        exact (FiniteGraph.mem_N2).2 ⟨⟨x, hr_adj_x, FiniteGraph.mem_N1.1 hy⟩, hy_ne_r, hy_not_N1r⟩
+      have hdeg_x : 1 ≤ N.G.cardN1 x := hδ1 ▸ N.delta_le x hx_mem
+      have hcard_r : 1 ≤ N.G.cardN2 N.root :=
+        hdeg_x.trans (Finset.card_le_card hsub_N2r)
+      have hr_ns : N.G.cardN2 N.root < 1 := by
+        have := (FiniteGraph.not_isSeymour_iff (G := N.G) N.root).1 hSr
+        change N.G.cardN2 N.root < N.delta at this
+        omega
+      omega
 
 theorem exists_seymour_in_witness_layer {j : Nat} (hO : N.G.IsOriented)
     (hj : N.G.NoBackAt N.root j) (hj1 : N.G.NoBackAt N.root (j + 1))
@@ -2527,6 +2702,62 @@ theorem exists_seymour_in_witness_layer {j : Nat} (hO : N.G.IsOriented)
   have h2 : N.size (j + 1) ≤ N.size (j + 2) :=
     N.size_le_size_succ_of_third_lt hO hj1 hne1 hkδ hsz hk3
   omega
+
+/-- Master witness-chain theorem (all `δ ≥ 0`). -/
+theorem exists_seymour_of_witness_chain
+    (hO : N.G.IsOriented)
+    (hb : ∀ j, j ≤ N.delta / 3 + 1 → N.G.NoBackAt N.root j)
+    (hW : ∀ j, 1 ≤ j → j ≤ N.delta / 3 → N.IsWitnessLayer j) :
+    ∃ v ∈ N.G.vertices, N.G.IsSeymour v := by
+  have hirr : ¬ N.G.Adj N.root N.root := hO.1 N.root N.root_mem
+  rcases Nat.eq_zero_or_pos N.delta with hδ0 | hδ_pos
+  · exact ⟨N.root, N.root_mem, isSeymour_of_cardN1_eq_zero hδ0⟩
+  · rcases eq_or_lt_of_le (Nat.succ_le_of_lt hδ_pos) with hδ1 | hδ2
+    · exact N.exists_seymour_of_delta_eq_one hO hδ1.symm (hb 1 (by omega))
+    · rcases eq_or_lt_of_le (Nat.succ_le_of_lt hδ2) with hδ2_eq | hδ3
+      · -- Case `δ = 2`: `j = 0`, `|R₀| = 1`, `|R₁| = 2`, `2 < 3 * (0 + 1)`
+        have hsz0 : (N.getLayer 0).card = 1 := by
+          rw [N.getLayer_zero, Finset.card_singleton]
+        have hsz1 : N.size 1 = 2 := by
+          rw [N.size_one hirr, ← hδ2_eq]
+        have hne0 : (N.getLayer 0).Nonempty := by
+          rw [N.getLayer_zero]; exact Finset.singleton_nonempty _
+        have hne1 : (N.getLayer 1).Nonempty := by
+          apply Finset.card_pos.1; change 0 < N.size 1; omega
+        obtain ⟨v, hv, hS⟩ := N.exists_seymour_in_witness_layer hO
+          (hb 0 (by omega)) (hb 1 (by omega))
+          (N.isWitnessLayer_zero hirr)
+          hne0 hne1 (by omega) (by rw [Nat.zero_add]; omega) (by omega)
+        exact ⟨v, N.getLayer_subset_vertices 0 hv, hS⟩
+      · -- Case `3 ≤ δ`: now `1 ≤ j := N.delta / 3` holds!
+        by_cases hex : ∃ j, j ≤ N.delta / 3 ∧ ∃ v ∈ N.getLayer j, N.G.IsSeymour v
+        · obtain ⟨j, _, v, hv, hS⟩ := hex
+          exact ⟨v, N.getLayer_subset_vertices j hv, hS⟩
+        · push Not at hex
+          let j := N.delta / 3
+          have hj1 : 1 ≤ j := by omega
+          have hjK : j + 1 ≤ N.delta := by omega
+          have hns : ∀ i, i ≤ j → ∀ v ∈ N.getLayer i, N.G.isNonSeymour v = true := by
+            intro i hi v hv
+            exact (isNonSeymour_iff (G := N.G) v).2
+              ((not_isSeymour_iff (G := N.G) v).1 (hex i hi v hv))
+          have hsz_j : N.size j = N.delta - j + 1 :=
+            N.layer_size_formula_of_witness hirr hb hns hW hjK j hj1 (by omega)
+          have hsz_j1 : N.size (j + 1) = N.delta - (j + 1) + 1 :=
+            N.layer_size_formula_of_witness hirr hb hns hW hjK (j + 1) (by omega) (by omega)
+          have hne_j : (N.getLayer j).Nonempty := by
+            apply Finset.card_pos.1
+            change 0 < N.size j
+            omega
+          have hne_j1 : (N.getLayer (j + 1)).Nonempty := by
+            apply Finset.card_pos.1
+            change 0 < N.size (j + 1)
+            omega
+          obtain ⟨v, hv, hS⟩ := N.exists_seymour_in_witness_layer hO
+            (hb j (by omega)) (hb (j + 1) (by omega))
+            (hW j hj1 (by omega))
+            hne_j hne_j1 hjK (by omega) (by omega)
+          exact ⟨v, N.getLayer_subset_vertices j hv, hS⟩
 
 end NEGraph
 
@@ -2550,4 +2781,5 @@ theorem seymour_second_neighborhood_of_squeeze {α : Type} [LinearOrder α] (G :
       ((FiniteGraph.not_isSeymour_iff (G := G) x).1 (hcon x hx))
   exact (NEGraph.mk G hne).false_of_counterexample hC (hsqueeze _ hC)
 
+/-! ### Closing the squeeze hypotheses from the witness + no-back-arc chain -/
 end FiniteGraph
